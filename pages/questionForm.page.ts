@@ -67,6 +67,7 @@ export class QuestionForm {
   // ────────────────────────────────
 
   async clickNext(): Promise<void> {
+    await this.page.waitForTimeout(2000);
     await this.page.click(this.nextButton);
   }
 

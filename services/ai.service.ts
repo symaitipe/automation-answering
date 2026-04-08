@@ -1,6 +1,5 @@
 import { CONFIG } from "../playwright.config";
 
-// Represents one message in the conversation
 interface Message {
   role: "system" | "user" | "assistant";
   content: string;
@@ -19,9 +18,6 @@ export class AIService {
     "Always write concise answers. Never exceed the character limit given in each question. " +
     "Plain text only. No markdown, bullets, or formatting. No explanations. Just answers.";
 
-  constructor() {}
-
-  // ── Public: retry wrapper ─────────────────────────────────
   async getAnswer(question: string, charLimit: number): Promise<string> {
     const maxRetries = 3;
 
@@ -29,31 +25,42 @@ export class AIService {
       try {
         const result = await this.callAPI(question, charLimit);
         if (result) return result;
+        console.warn(`[AIService] Attempt ${attempt} returned empty response.`);
       } catch (err) {
-        console.error(`[AIService] Attempt ${attempt} failed:`, err);
+        console.error(`[AIService] Attempt ${attempt} threw error:`, err);
       }
 
       if (attempt < maxRetries) {
-        console.log(`[AIService] Retrying... (${attempt}/${maxRetries})`);
+        console.log(`[AIService] Retrying in 4s... (${attempt}/${maxRetries})`);
         await this.sleep(4000);
       }
     }
 
-    return `Unable to generate answer after ${maxRetries} attempts.`;
+    console.error(
+      `[AIService] All ${maxRetries} attempts failed for: ${question}`,
+    );
+    return "N/A";
   }
 
-  // ── Actual API call ───────────────────────────────────────
   private async callAPI(
     question: string,
     charLimit: number,
   ): Promise<string | null> {
-    // Build messages array: system + history + current question
     const safeLimit = Math.floor(charLimit * 0.85);
+
+    // Reasoning models need extra tokens to think before answering
+    const maxTokens = Math.max(800, Math.ceil(charLimit / 3) + 600);
+
+    console.log(
+      `[AIService] Calling API | charLimit: ${charLimit} | safeLimit: ${safeLimit} | maxTokens: ${maxTokens}`,
+    );
+
     const messages: Message[] = [
       { role: "system", content: this.systemPrompt },
+      ...this.conversationHistory,
       {
         role: "user",
-        content: `${question}${this.buildContext()}\n\nCRITICAL: Your answer must not exceed ${safeLimit} characters.Count every character. Stop before reaching the ${safeLimit}`,
+        content: `${question}\n\nCRITICAL: Your answer must not exceed ${safeLimit} characters. Count carefully.`,
       },
     ];
 
@@ -65,7 +72,7 @@ export class AIService {
       },
       body: JSON.stringify({
         model: CONFIG.model,
-        max_tokens: 400,
+        max_tokens: maxTokens,
         temperature: 0.9,
         top_p: 0.9,
         messages,
@@ -74,22 +81,36 @@ export class AIService {
 
     if (!response.ok) {
       const body = await response.text();
-      console.error(`[AIService] API error: ${response.status} — ${body}`);
+      console.error(`[AIService] HTTP ${response.status} — ${body}`);
       return null;
     }
 
     const data = await response.json();
-    let answer: string = data.choices[0].message.content.trim();
 
-    // Hard safety trim — last resort only
-    if (answer.length > charLimit) {
-      console.log(
-        `[AIService] Answer trimmed from ${answer.length} to ${charLimit} chars.`,
+    const choice = data.choices?.[0];
+    if (!choice) {
+      console.error(`[AIService] No choices in response:`, data);
+      return null;
+    }
+
+    // This model is a reasoning model — actual answer is in content, thinking is in reasoning_content
+    let answer: string = choice.message?.content?.trim() ?? "";
+
+    if (!answer) {
+      console.error(
+        `[AIService] Empty answer — model ran out of tokens during reasoning. Try increasing maxTokens.`,
       );
+      return null;
+    }
+
+    if (answer.length > charLimit) {
+      console.log(`[AIService] Trimmed ${answer.length} → ${charLimit} chars.`);
       answer = answer.substring(0, charLimit - 3) + "...";
     }
 
-    // Save answer to history
+    console.log(`[AIService] Answer (${answer.length} chars): ${answer}`);
+
+    this.conversationHistory.push({ role: "user", content: question });
     this.conversationHistory.push({ role: "assistant", content: answer });
 
     return answer;
@@ -97,17 +118,5 @@ export class AIService {
 
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  //context shorting method
-  private buildContext(): string {
-    if (this.conversationHistory.length === 0) return "";
-
-    const summary = this.conversationHistory
-      .filter((m) => m.role === "assistant")
-      .map((m, i) => `A${i + 1}: ${m.content}`)
-      .join(" | ");
-
-    return `\n\n[Previous answers for context: ${summary}]`;
   }
 }

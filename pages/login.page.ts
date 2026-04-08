@@ -9,7 +9,6 @@ export class LoginPage {
   }
 
   async login(email: string, password: string): Promise<void> {
-    // Update these selectors to match your actual login form
     await this.page.fill('input[type="email"]', email);
     await this.page.fill('input[type="password"]', password);
     await this.page.click('button[type="submit"]');

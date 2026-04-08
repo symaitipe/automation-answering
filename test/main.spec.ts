@@ -10,7 +10,6 @@ async function main() {
   console.log("  WSB AI Form Filler — TypeScript + Playwright    ");
   console.log("--------------------------------------------------\n");
 
-  // Launch browser — equivalent to DriverManager.getDriver()
   const browser = await chromium.launch({
     headless: CONFIG.headless,
     slowMo: CONFIG.slowMo,
@@ -26,7 +25,7 @@ async function main() {
 
     // Click Start
     const dashboardPage = new DashboardPage(page);
-    await dashboardPage.clickStart();
+    await dashboardPage.startFresh();
 
     // Handle questions
     await handleQuestions(page);
@@ -53,6 +52,8 @@ async function handleQuestions(page: any) {
     // 2. Read char limit
     const charLimit = await questionForm.getCharLimit();
     console.log(`[Limit] ${charLimit} characters`);
+
+    await page.waitForTimeout(2000);
 
     // 3. Get AI answer
     const answer = await aiService.getAnswer(question, charLimit);

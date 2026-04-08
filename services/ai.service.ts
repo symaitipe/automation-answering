@@ -103,9 +103,18 @@ export class AIService {
       return null;
     }
 
+    // if (answer.length > charLimit) {
+    //   console.log(`[AIService] Trimmed ${answer.length} → ${charLimit} chars.`);
+    //   answer = answer.substring(0, charLimit - 3) + "...";
+    // }
+
     if (answer.length > charLimit) {
-      console.log(`[AIService] Trimmed ${answer.length} → ${charLimit} chars.`);
-      answer = answer.substring(0, charLimit - 3) + "...";
+      console.log(
+        `[AIService] Answer too long (${answer.length} chars), asking AI to shorten...`,
+      );
+      answer =
+        (await this.shortenAnswer(answer, charLimit)) ??
+        answer.substring(0, charLimit - 3) + "...";
     }
 
     console.log(`[AIService] Answer (${answer.length} chars): ${answer}`);
@@ -118,5 +127,39 @@ export class AIService {
 
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private async shortenAnswer(
+    answer: string,
+    charLimit: number,
+  ): Promise<string | null> {
+    const safeLimit = Math.floor(charLimit * 0.85);
+
+    const response = await fetch(CONFIG.apiUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${CONFIG.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: CONFIG.model,
+        max_tokens: 800,
+        temperature: 0.5,
+        messages: [
+          {
+            role: "user",
+            content: `Shorten this text to under ${safeLimit} characters while keeping the core meaning. Return only the shortened text, nothing else:\n\n${answer}`,
+          },
+        ],
+      }),
+    });
+
+    if (!response.ok) return null;
+
+    const data = await response.json();
+    const shortened = data.choices?.[0]?.message?.content?.trim() ?? "";
+    return shortened.length > 0 && shortened.length <= charLimit
+      ? shortened
+      : null;
   }
 }
